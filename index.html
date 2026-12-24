@@ -1,0 +1,780 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<title>重生之九州剑尊 · 3D 触控版 (GitHub Pages)</title>
+<style>
+  * { box-sizing: border-box; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+    background: #0a1020; font-family: "PingFang SC", "Microsoft YaHei", sans-serif; color: #f5efe1;
+    touch-action: none;
+  }
+  #game-canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+
+  /* HUD 顶部信息 */
+  #hud-top {
+    position: fixed; top: env(safe-area-inset-top, 12px); left: 12px; right: 12px;
+    display: flex; justify-content: space-between; align-items: flex-start;
+    pointer-events: none; z-index: 10; padding-top: 8px;
+  }
+  .hud-card {
+    background: rgba(10, 18, 34, 0.72);
+    border: 1px solid rgba(212, 175, 55, 0.45);
+    border-radius: 12px; padding: 8px 12px;
+    backdrop-filter: blur(6px);
+    box-shadow: 0 4px 16px rgba(0,0,0,0.35);
+    pointer-events: auto;
+  }
+  #realm-title { font-size: 14px; font-weight: 700; color: #f7d97e; letter-spacing: 1px; }
+  #realm-sub { font-size: 11px; color: #b8d8e8; margin-top: 2px; }
+  #bag-btn {
+    background: linear-gradient(135deg, rgba(212,175,55,0.28), rgba(20,40,70,0.85));
+    border: 1px solid rgba(247,217,126,0.75);
+    color: #ffe9a8; border-radius: 10px; padding: 8px 14px;
+    font-size: 13px; font-weight: 600; cursor: pointer;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.35);
+  }
+  #bag-btn:active { transform: scale(0.95); }
+
+  /* 虚拟摇杆 */
+  #joystick-zone {
+    position: fixed; left: max(18px, env(safe-area-inset-left, 18px));
+    bottom: max(22px, env(safe-area-inset-bottom, 22px));
+    width: 132px; height: 132px; z-index: 15; touch-action: none;
+  }
+  #joystick-base {
+    width: 100%; height: 100%; border-radius: 50%;
+    background: radial-gradient(circle, rgba(20,40,70,0.35), rgba(10,18,34,0.62));
+    border: 2px solid rgba(247,217,126,0.45);
+    position: relative;
+    box-shadow: inset 0 0 18px rgba(100,220,255,0.18);
+  }
+  #joystick-knob {
+    width: 54px; height: 54px; border-radius: 50%;
+    background: radial-gradient(circle at 35% 35%, #ffe9a8, #b88b2a);
+    border: 2px solid rgba(255,255,255,0.75);
+    position: absolute; left: 50%; top: 50%;
+    transform: translate(-50%, -50%);
+    box-shadow: 0 4px 12px rgba(0,0,0,0.45);
+    pointer-events: none;
+  }
+
+  /* 右侧触控技能区 */
+  #controls-right {
+    position: fixed; right: max(16px, env(safe-area-inset-right, 16px));
+    bottom: max(20px, env(safe-area-inset-bottom, 20px));
+    z-index: 15; display: flex; flex-direction: column; align-items: flex-end; gap: 10px;
+  }
+  .btn-row { display: flex; gap: 10px; align-items: center; }
+  .act-btn {
+    border-radius: 50%; border: 1.5px solid rgba(247,217,126,0.75);
+    background: radial-gradient(circle at 30% 30%, rgba(45,85,120,0.88), rgba(12,24,44,0.9));
+    color: #fff6d6; font-weight: 700; cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    box-shadow: 0 4px 14px rgba(0,0,0,0.4), inset 0 0 10px rgba(120,230,255,0.22);
+    touch-action: none; text-align: center; line-height: 1.1;
+  }
+  .act-btn:active { transform: scale(0.92); filter: brightness(1.2); }
+  .act-btn.fly-active {
+    background: radial-gradient(circle at 30% 30%, rgba(40,175,165,0.92), rgba(12,58,72,0.94));
+    border-color: #7ef9e2; box-shadow: 0 0 18px rgba(100,255,220,0.55);
+  }
+  .btn-skill { width: 62px; height: 62px; font-size: 11px; }
+  .btn-fly { width: 66px; height: 66px; font-size: 12px; }
+  .btn-small { width: 48px; height: 48px; font-size: 11px; border-radius: 14px; }
+  .btn-interact {
+    width: 68px; height: 40px; border-radius: 20px; font-size: 12px;
+    background: linear-gradient(135deg, #d4a63a, #8a5e10);
+    border-color: #fff0b8; display: none;
+  }
+
+  /* 弹窗（剧情 / 背包） */
+  .modal-backdrop {
+    position: fixed; inset: 0; background: rgba(4, 8, 18, 0.72);
+    display: none; align-items: center; justify-content: center; z-index: 30;
+    padding: 20px; backdrop-filter: blur(4px);
+  }
+  .modal-box {
+    width: min(92vw, 440px); max-height: 82vh; overflow-y: auto;
+    background: linear-gradient(160deg, rgba(16,26,48,0.96), rgba(9,15,28,0.98));
+    border: 1.5px solid rgba(247,217,126,0.7);
+    border-radius: 16px; padding: 20px;
+    box-shadow: 0 12px 36px rgba(0,0,0,0.65);
+  }
+  .modal-title { font-size: 18px; font-weight: 700; color: #ffe28a; margin-bottom: 10px; }
+  .modal-body { font-size: 14px; line-height: 1.65; color: #e2ecf5; margin-bottom: 12px; }
+  .modal-reward {
+    background: rgba(212,175,55,0.16); border: 1px solid rgba(247,217,126,0.45);
+    border-radius: 10px; padding: 10px 12px; color: #ffd970; font-size: 13px; font-weight: 600;
+    margin-bottom: 16px;
+  }
+  .modal-btn {
+    width: 100%; padding: 11px; border: none; border-radius: 10px;
+    background: linear-gradient(135deg, #e6be53, #a6781b);
+    color: #161106; font-size: 15px; font-weight: 700; cursor: pointer;
+  }
+  .bag-item {
+    padding: 10px; border-radius: 10px; margin-bottom: 8px;
+    background: rgba(255,255,255,0.06); border-left: 3px solid #f7d97e;
+  }
+  .bag-item-name { font-size: 14px; font-weight: 700; color: #ffe9a8; }
+  .bag-item-desc { font-size: 12px; color: #c4d7e6; margin-top: 3px; }
+
+  #hint-tip {
+    position: fixed; top: 68px; left: 50%; transform: translateX(-50%);
+    background: rgba(10, 18, 34, 0.7); border: 1px solid rgba(126,249,226,0.4);
+    border-radius: 20px; padding: 5px 14px; font-size: 11px; color: #b8f5ea;
+    z-index: 9; pointer-events: none; white-space: nowrap;
+  }
+</style>
+</head>
+<body>
+<canvas id="game-canvas"></canvas>
+
+<div id="hud-top">
+  <div class="hud-card">
+    <div id="realm-title">炼气期 · 杂役</div>
+    <div id="realm-sub">剑道倍率：1.20x | 奇珍：0</div>
+  </div>
+  <button id="bag-btn">奇珍背包</button>
+</div>
+<div id="hint-tip">左下摇杆 / WASD 移动 · 空白处滑动转视角 · 靠近光柱触发奇遇</div>
+
+<!-- 左下虚拟摇杆 -->
+<div id="joystick-zone">
+  <div id="joystick-base"><div id="joystick-knob"></div></div>
+</div>
+
+<!-- 右下触控按钮 -->
+<div id="controls-right">
+  <button id="btn-interact" class="act-btn btn-interact">触发奇遇</button>
+  <div class="btn-row">
+    <button id="btn-up" class="act-btn btn-small">↑<br/>升空</button>
+    <button id="btn-down" class="act-btn btn-small">↓<br/>降落</button>
+    <button id="btn-fly" class="act-btn btn-fly">御剑<br/>飞行</button>
+  </div>
+  <div class="btn-row">
+    <button id="btn-s1" class="act-btn btn-skill">青莲<br/>剑歌</button>
+    <button id="btn-s2" class="act-btn btn-skill">万剑<br/>归宗</button>
+    <button id="btn-s3" class="act-btn btn-skill">太极<br/>两仪</button>
+  </div>
+</div>
+
+<!-- 剧情弹窗 -->
+<div id="story-modal" class="modal-backdrop">
+  <div class="modal-box">
+    <div id="story-title" class="modal-title"></div>
+    <div id="story-body" class="modal-body"></div>
+    <div id="story-reward" class="modal-reward"></div>
+    <button id="story-close" class="modal-btn">收下机缘</button>
+  </div>
+</div>
+
+<!-- 奇珍背包 -->
+<div id="bag-modal" class="modal-backdrop">
+  <div class="modal-box">
+    <div class="modal-title">奇珍异宝录</div>
+    <div id="bag-realm" class="modal-reward"></div>
+    <div id="bag-list"></div>
+    <button id="bag-close" class="modal-btn" style="margin-top:10px;">关闭</button>
+  </div>
+</div>
+
+<script type="module">
+import * as THREE from 'https://esm.sh/three@0.164.1';
+
+// ================== 游戏状态 ==================
+const state = {
+  isFlying: false,
+  vertInput: 0,
+  treasures: [],
+  power: 1.2,
+  realm: '炼气期 · 杂役',
+  nearbyAdventure: null,
+  modalOpen: false,
+  keys: {},
+  joy: { x: 0, y: 0 },
+  yaw: 0,
+  pitch: 0.34,
+  camDist: 10.5
+};
+
+const REALMS = [
+  { name: '炼气期 · 杂役', min: 0, mult: 1.0 },
+  { name: '筑基期 · 剑胚', min: 1, mult: 1.45 },
+  { name: '金丹期 · 青莲', min: 2, mult: 2.0 },
+  { name: '元婴期 · 剑尊', min: 4, mult: 3.0 }
+];
+
+function updateRealm() {
+  let chosen = REALMS[0];
+  for (const r of REALMS) if (state.treasures.length >= r.min) chosen = r;
+  state.realm = chosen.name;
+  state.power = chosen.mult * 1.2;
+  document.getElementById('realm-title').textContent = state.realm;
+  document.getElementById('realm-sub').textContent = `剑道倍率：${state.power.toFixed(2)}x | 奇珍：${state.treasures.length}`;
+}
+
+function addTreasure(id, name, grade, desc) {
+  const exist = state.treasures.find(t => t.id === id);
+  if (exist) exist.count++;
+  else state.treasures.push({ id, name, grade, desc, count: 1 });
+  updateRealm();
+}
+
+function showStory(title, body, reward) {
+  state.modalOpen = true;
+  document.getElementById('story-title').textContent = title;
+  document.getElementById('story-body').textContent = body;
+  document.getElementById('story-reward').textContent = '获得奇珍 / 机缘：' + reward;
+  document.getElementById('story-modal').style.display = 'flex';
+}
+document.getElementById('story-close').onclick = () => {
+  document.getElementById('story-modal').style.display = 'none';
+  state.modalOpen = false;
+};
+document.getElementById('bag-btn').onclick = () => {
+  state.modalOpen = true;
+  document.getElementById('bag-realm').textContent = `当前境界：${state.realm} ｜ 剑道倍率：${state.power.toFixed(2)}x`;
+  const list = document.getElementById('bag-list');
+  list.innerHTML = state.treasures.length
+    ? state.treasures.map(t => `<div class="bag-item"><div class="bag-item-name">[${t.grade}] ${t.name} x${t.count}</div><div class="bag-item-desc">${t.desc}</div></div>`).join('')
+    : '<div class="modal-body">暂无奇珍，飞往场景中发光的金色奇遇光柱探索吧。</div>';
+  document.getElementById('bag-modal').style.display = 'flex';
+};
+document.getElementById('bag-close').onclick = () => {
+  document.getElementById('bag-modal').style.display = 'none';
+  state.modalOpen = false;
+};
+
+// ================== Three.js 场景 ==================
+const canvas = document.getElementById('game-canvas');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x162642);
+scene.fog = new THREE.FogExp2(0x1c3152, 0.011);
+
+const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.1, 220);
+
+const hemiLight = new THREE.HemisphereLight(0xbbe6ff, 0x263852, 0.95);
+scene.add(hemiLight);
+const dirLight = new THREE.DirectionalLight(0xffe9c4, 1.35);
+dirLight.position.set(22, 36, 18);
+dirLight.castShadow = true;
+dirLight.shadow.mapSize.set(1024, 1024);
+dirLight.shadow.camera.left = -35; dirLight.shadow.camera.right = 35;
+dirLight.shadow.camera.top = 35; dirLight.shadow.camera.bottom = -35;
+scene.add(dirLight);
+
+// ================== 程序化材质工具 ==================
+function makeBaguaTexture() {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 512;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#334252'; ctx.fillRect(0, 0, 512, 512);
+  ctx.strokeStyle = 'rgba(218,182,88,0.65)'; ctx.lineWidth = 6;
+  ctx.beginPath(); ctx.arc(256, 256, 236, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.arc(256, 256, 168, 0, Math.PI * 2); ctx.stroke();
+  ctx.strokeStyle = 'rgba(110,235,215,0.45)'; ctx.lineWidth = 3;
+  for (let i = 0; i < 8; i++) {
+    const a = i * Math.PI / 4;
+    ctx.beginPath(); ctx.moveTo(256 + Math.cos(a) * 168, 256 + Math.sin(a) * 168);
+    ctx.lineTo(256 + Math.cos(a) * 236, 256 + Math.sin(a) * 236); ctx.stroke();
+  }
+  ctx.fillStyle = 'rgba(245,245,255,0.28)';
+  ctx.beginPath(); ctx.arc(256, 256, 90, -Math.PI/2, Math.PI/2); ctx.fill();
+  ctx.fillStyle = 'rgba(18,28,48,0.45)';
+  ctx.beginPath(); ctx.arc(256, 256, 90, Math.PI/2, -Math.PI/2); ctx.fill();
+  return new THREE.CanvasTexture(c);
+}
+
+// ================== 场景构建：浮空岛、八卦演武台、飞檐亭、桃花树 ==================
+const island = new THREE.Mesh(
+  new THREE.CylinderGeometry(30, 18, 9, 32),
+  new THREE.MeshStandardMaterial({ color: 0x3b4a56, roughness: 0.88 })
+);
+island.position.y = -4.5; island.receiveShadow = true;
+scene.add(island);
+
+const platform = new THREE.Mesh(
+  new THREE.CylinderGeometry(13.5, 14, 0.35, 36),
+  new THREE.MeshStandardMaterial({ map: makeBaguaTexture(), roughness: 0.62, metalness: 0.15 })
+);
+platform.position.y = 0.05; platform.receiveShadow = true;
+scene.add(platform);
+
+// 古风石柱
+for (let i = 0; i < 8; i++) {
+  const a = (i / 8) * Math.PI * 2;
+  const col = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.32, 0.38, 3.2, 8),
+    new THREE.MeshStandardMaterial({ color: 0x8d9aa6, roughness: 0.7 })
+  );
+  col.position.set(Math.cos(a) * 13.0, 1.6, Math.sin(a) * 13.0);
+  col.castShadow = true; scene.add(col);
+  const orb = new THREE.Mesh(
+    new THREE.SphereGeometry(0.24, 12, 12),
+    new THREE.MeshStandardMaterial({ color: 0x7ef9e2, emissive: 0x36e0c2, emissiveIntensity: 1.6 })
+  );
+  orb.position.set(Math.cos(a) * 13.0, 3.45, Math.sin(a) * 13.0);
+  scene.add(orb);
+}
+
+// 古风飞檐亭
+function addPavilion(x, z) {
+  const g = new THREE.Group(); g.position.set(x, 0, z);
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.6, 0.5, 8), new THREE.MeshStandardMaterial({ color: 0x62707d }));
+  base.position.y = 0.25; g.add(base);
+  for (let i = 0; i < 4; i++) {
+    const a = i * Math.PI / 2 + Math.PI / 4;
+    const p = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 3.8, 8), new THREE.MeshStandardMaterial({ color: 0x8a2822 }));
+    p.position.set(Math.cos(a) * 2.1, 2.2, Math.sin(a) * 2.1); p.castShadow = true; g.add(p);
+  }
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(4.2, 2.2, 8), new THREE.MeshStandardMaterial({ color: 0x1c3a52, roughness: 0.45 }));
+  roof.position.y = 5.0; roof.castShadow = true; g.add(roof);
+  const top = new THREE.Mesh(new THREE.SphereGeometry(0.28, 12, 12), new THREE.MeshStandardMaterial({ color: 0xf7d97e, metalness: 0.8, roughness: 0.2 }));
+  top.position.y = 6.2; g.add(top);
+  scene.add(g);
+}
+addPavilion(-17, -13);
+addPavilion(18, -11);
+
+// 桃花灵树
+function addPeachTree(x, z, scale = 1) {
+  const g = new THREE.Group(); g.position.set(x, 0, z); g.scale.setScalar(scale);
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.36, 3.4, 7), new THREE.MeshStandardMaterial({ color: 0x4b3629 }));
+  trunk.position.y = 1.7; trunk.rotation.z = 0.08; g.add(trunk);
+  const blossomMat = new THREE.MeshStandardMaterial({ color: 0xffa8c2, emissive: 0x5c1f35, emissiveIntensity: 0.35, roughness: 0.8 });
+  [[-0.8,3.6,0.2,1.3],[0.9,3.8,-0.3,1.2],[0,4.3,0.4,1.45]].forEach(([bx,by,bz,r]) => {
+    const b = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), blossomMat);
+    b.position.set(bx,by,bz); g.add(b);
+  });
+  scene.add(g);
+}
+addPeachTree(-14, 9, 1.15);
+addPeachTree(14, 11, 1.0);
+addPeachTree(19, 2, 1.2);
+addPeachTree(-20, 1, 0.95);
+
+// 漂浮云海
+const cloudMat = new THREE.MeshStandardMaterial({ color: 0xdcebf7, transparent: true, opacity: 0.45, roughness: 1 });
+for (let i = 0; i < 18; i++) {
+  const a = (i / 18) * Math.PI * 2;
+  const dist = 26 + (i % 3) * 10;
+  const cloud = new THREE.Mesh(new THREE.SphereGeometry(5 + (i % 4), 10, 8), cloudMat);
+  cloud.scale.set(1.8, 0.45, 1.2);
+  cloud.position.set(Math.cos(a) * dist, -6 + (i % 5) * 1.6, Math.sin(a) * dist);
+  scene.add(cloud);
+}
+
+// 灵气粒子
+const pGeo = new THREE.BufferGeometry();
+const pCount = 260;
+const pPos = new Float32Array(pCount * 3);
+for (let i = 0; i < pCount; i++) {
+  pPos[i*3] = (Math.random() - 0.5) * 56;
+  pPos[i*3+1] = Math.random() * 18;
+  pPos[i*3+2] = (Math.random() - 0.5) * 56;
+}
+pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
+const particles = new THREE.Points(pGeo, new THREE.PointsMaterial({ color: 0xffe49c, size: 0.22, transparent: true, opacity: 0.78 }));
+scene.add(particles);
+
+// ================== 精细飞剑建模函数 ==================
+function createSwordModel(bladeLen = 1.9, bladeColor = 0x8ceaff) {
+  const g = new THREE.Group();
+  const bladeMat = new THREE.MeshStandardMaterial({ color: bladeColor, emissive: bladeColor, emissiveIntensity: 0.95, metalness: 0.85, roughness: 0.15 });
+  const goldMat = new THREE.MeshStandardMaterial({ color: 0xf2c249, metalness: 0.92, roughness: 0.22 });
+  const gripMat = new THREE.MeshStandardMaterial({ color: 0x1e1a26, roughness: 0.7 });
+  const tasselMat = new THREE.MeshStandardMaterial({ color: 0xe02836, emissive: 0x701018, emissiveIntensity: 0.6 });
+
+  const blade = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.035, bladeLen), bladeMat);
+  blade.position.z = -bladeLen * 0.5; g.add(blade);
+  const ridge = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.075, bladeLen * 0.92), goldMat);
+  ridge.position.z = -bladeLen * 0.48; g.add(ridge);
+  const tip = new THREE.Mesh(new THREE.ConeGeometry(0.125, 0.42, 4), bladeMat);
+  tip.rotation.set(-Math.PI/2, Math.PI/4, 0);
+  tip.position.z = -bladeLen - 0.21; g.add(tip);
+
+  for (const s of [-1, 1]) {
+    const wing = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.09, 0.13), goldMat);
+    wing.position.set(s * 0.2, 0, 0.03);
+    wing.rotation.set(0, s * -0.32, s * 0.22);
+    g.add(wing);
+  }
+  const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.052, 0.44, 8), gripMat);
+  grip.rotation.x = Math.PI/2; grip.position.z = 0.26; g.add(grip);
+  const pommel = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 10), goldMat);
+  pommel.position.z = 0.5; g.add(pommel);
+
+  const tassel = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.56, 8), tasselMat);
+  tassel.rotation.x = Math.PI * 0.72;
+  tassel.position.set(0, -0.22, 0.62);
+  tassel.name = 'tassel';
+  g.add(tassel);
+  return g;
+}
+
+// ================== 主角建模 ==================
+const player = new THREE.Group();
+const modelPivot = new THREE.Group();
+player.add(modelPivot);
+
+const robeMat = new THREE.MeshStandardMaterial({ color: 0xe6f2ff, roughness: 0.55 });
+const trimMat = new THREE.MeshStandardMaterial({ color: 0x246b82, roughness: 0.45 });
+const goldMat = new THREE.MeshStandardMaterial({ color: 0xf2c249, metalness: 0.85, roughness: 0.25 });
+const skinMat = new THREE.MeshStandardMaterial({ color: 0xf5d4bd, roughness: 0.65 });
+const hairMat = new THREE.MeshStandardMaterial({ color: 0x161922, roughness: 0.7 });
+
+// LatheGeometry 垂坠裙摆
+const skirtPts = [new THREE.Vector2(0.01,0), new THREE.Vector2(0.58,0), new THREE.Vector2(0.42,0.55), new THREE.Vector2(0.28,1.05)];
+const skirt = new THREE.Mesh(new THREE.LatheGeometry(skirtPts, 16), robeMat);
+skirt.castShadow = true; modelPivot.add(skirt);
+const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.30, 0.72, 12), robeMat);
+torso.position.y = 1.38; torso.castShadow = true; modelPivot.add(torso);
+const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.295, 0.295, 0.14, 12), goldMat);
+belt.position.y = 1.08; modelPivot.add(belt);
+for (const s of [-1, 1]) {
+  const sleeve = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.68, 10), trimMat);
+  sleeve.position.set(s * 0.36, 1.32, 0.04);
+  sleeve.rotation.z = s * 0.38;
+  modelPivot.add(sleeve);
+}
+const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 14, 14), skinMat);
+head.position.y = 1.94; modelPivot.add(head);
+const hair = new THREE.Mesh(new THREE.SphereGeometry(0.235, 14, 12, 0, Math.PI*2, 0, Math.PI*0.62), hairMat);
+hair.position.y = 1.98; modelPivot.add(hair);
+const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 0.14, 8), goldMat);
+crown.position.y = 2.22; modelPivot.add(crown);
+const ribbon = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.92, 0.025), trimMat);
+ribbon.position.set(0, 1.62, 0.26); ribbon.rotation.x = 0.32;
+modelPivot.add(ribbon);
+
+// 脚下飞剑（御剑时显现）
+const footSword = createSwordModel(2.35, 0x7ef9e2);
+footSword.position.set(0, -0.06, 0.05);
+footSword.visible = false;
+modelPivot.add(footSword);
+
+player.position.set(0, 0.22, 6);
+scene.add(player);
+
+// ================== 仇敌（赵天霸）与 3D 血条 ==================
+const enemies = [];
+function spawnEnemy(name, x, z, maxHp, drop) {
+  const g = new THREE.Group(); g.position.set(x, 0.22, z);
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.55, 1.75, 10), new THREE.MeshStandardMaterial({ color: 0x5c1a1f, roughness: 0.5 }));
+  body.position.y = 0.9; body.castShadow = true; g.add(body);
+  const h = new THREE.Mesh(new THREE.SphereGeometry(0.25, 12, 12), skinMat);
+  h.position.y = 2.02; g.add(h);
+  // 血条背景 & 前景
+  const hpBg = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.18), new THREE.MeshBasicMaterial({ color: 0x111520, side: THREE.DoubleSide }));
+  hpBg.position.y = 2.68; g.add(hpBg);
+  const hpFill = new THREE.Mesh(new THREE.PlaneGeometry(1.52, 0.12), new THREE.MeshBasicMaterial({ color: 0xe63946, side: THREE.DoubleSide }));
+  hpFill.position.set(0, 2.68, 0.01); g.add(hpFill);
+  scene.add(g);
+  enemies.push({ name, group: g, body, hpBg, hpFill, hp: maxHp, maxHp, drop, alive: true, flash: 0 });
+}
+spawnEnemy('赵天霸', 0, -5.5, 220, { id: 'zhaotianba_token', name: '外门执事令牌', grade: '黄阶上品', desc: '前世欺你辱你之人的随身令牌，可开启藏经阁二层。' });
+spawnEnemy('青鳞妖狼', 11, -6, 150, { id: 'wolf_core', name: '妖狼内丹', grade: '黄阶中品', desc: '炼制筑基丹的上佳灵材。' });
+
+function damageEnemy(e, base) {
+  if (!e.alive) return;
+  e.hp = Math.max(0, e.hp - base * state.power);
+  e.flash = 0.14;
+  e.body.material.emissive.setHex(0xff3322);
+  e.body.material.emissiveIntensity = 1.4;
+  const ratio = e.hp / e.maxHp;
+  e.hpFill.scale.x = Math.max(ratio, 0.001);
+  e.hpFill.position.x = -0.76 * (1 - ratio);
+  if (e.hp <= 0) {
+    e.alive = false;
+    scene.remove(e.group);
+    addTreasure(e.drop.id, e.drop.name, e.drop.grade, e.drop.desc);
+    showStory(`大仇得报 · ${e.name} 伏诛`, `前世欺你之人，今生终于败在你的剑下！你在他身上搜得一件奇珍。`, `${e.drop.name}（${e.drop.grade}）`);
+  }
+}
+
+// ================== 奇遇光柱 ==================
+const adventures = [
+  { id: 'cliff', x: -13, z: -12, title: '后山坠崖奇遇', text: '前世你被逼落悬崖，今生主动跃下，在石壁暗格中寻得上古剑意！', reward: { id: 'jiuxiao_sword', name: '九霄残剑', grade: '玄阶极品', desc: '可共鸣万剑归宗，威力大增。' }, triggered: false },
+  { id: 'herb', x: 13, z: 8, title: '灵药谷机缘', text: '你在迷雾石缝间发现一株千年青莲，灵气扑面而来。', reward: { id: 'qinglian_lotus', name: '千年青莲', grade: '玄阶上品', desc: '炼化后神识清明，突破金丹必备。' }, triggered: false },
+  { id: 'market', x: -12, z: 8, title: '黑市捡漏', text: '老摊主不识货，你仅用三枚灵石便买下残破玉简。', reward: { id: 'taiji_scroll', name: '太极两仪残卷', grade: '地阶残篇', desc: '记载上古阴阳剑阵法门。' }, triggered: false }
+];
+adventures.forEach(a => {
+  const pillar = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.9, 1.1, 12, 16, 1, true),
+    new THREE.MeshBasicMaterial({ color: 0xffd970, transparent: true, opacity: 0.28, side: THREE.DoubleSide })
+  );
+  pillar.position.set(a.x, 6, a.z);
+  scene.add(pillar);
+  a.mesh = pillar;
+});
+
+// ================== 三大剑诀 3D 模型 ==================
+const arrays = [];
+const projectiles = [];
+
+function castLotus() {
+  const g = new THREE.Group();
+  g.position.set(player.position.x, player.position.y + 0.15, player.position.z);
+  const mat = new THREE.MeshStandardMaterial({ color: 0x3ef5c7, emissive: 0x20d6a8, emissiveIntensity: 1.5, transparent: true, opacity: 0.85 });
+  const r1 = new THREE.Group(), r2 = new THREE.Group();
+  for (let i = 0; i < 8; i++) {
+    const ang = (i / 8) * Math.PI * 2;
+    const p = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.08, 1.35), mat);
+    p.position.set(Math.cos(ang)*1.45, 0.2, Math.sin(ang)*1.45);
+    p.rotation.set(-0.45, -ang + Math.PI/2, 0);
+    r1.add(p);
+  }
+  for (let i = 0; i < 12; i++) {
+    const ang = (i / 12) * Math.PI * 2;
+    const p = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.08, 1.5), mat);
+    p.position.set(Math.cos(ang)*2.7, 0.42, Math.sin(ang)*2.7);
+    p.rotation.set(-0.7, -ang + Math.PI/2, 0);
+    r2.add(p);
+  }
+  g.add(r1, r2); scene.add(g);
+  arrays.push({ g, r1, r2, life: 2.6, age: 0, tick: 0, radius: 3.8, dmg: 22 });
+}
+
+function castWanJian() {
+  const nearest = enemies.filter(e => e.alive).sort((a,b) => a.group.position.distanceTo(player.position) - b.group.position.distanceTo(player.position))[0] || null;
+  for (let i = 0; i < 12; i++) {
+    const s = createSwordModel(1.35, 0x8ceaff);
+    s.scale.setScalar(0.75);
+    const ang = (i / 12) * Math.PI - Math.PI / 2;
+    const offset = new THREE.Vector3(Math.cos(ang) * 2.2, Math.sin(ang) * 1.4 + 2.0, 0.6).applyAxisAngle(new THREE.Vector3(0,1,0), modelPivot.rotation.y);
+    s.position.copy(player.position).add(offset);
+    s.lookAt(nearest ? nearest.group.position.clone().add(new THREE.Vector3(0,1,0)) : s.position.clone().add(new THREE.Vector3(-Math.sin(modelPivot.rotation.y), 0, -Math.cos(modelPivot.rotation.y)).multiplyScalar(20)));
+    scene.add(s);
+    projectiles.push({ mesh: s, target: nearest, age: 0, life: 2.2 });
+  }
+}
+
+function castTaiji() {
+  const g = new THREE.Group();
+  g.position.set(player.position.x, player.position.y + 0.12, player.position.z);
+  const yang = new THREE.MeshStandardMaterial({ color: 0xf4f8ff, emissive: 0xc2ddff, emissiveIntensity: 1.2 });
+  const yin = new THREE.MeshStandardMaterial({ color: 0x1a1e30, emissive: 0x6b45ff, emissiveIntensity: 1.1 });
+  const r1 = new THREE.Group();
+  const d1 = new THREE.Mesh(new THREE.CylinderGeometry(2.8, 2.8, 0.08, 24), yang); d1.scale.x = 0.5; r1.add(d1);
+  const d2 = new THREE.Mesh(new THREE.CylinderGeometry(2.8, 2.8, 0.08, 24), yin); d2.scale.x = 0.5; d2.position.y = 0.06; d2.rotation.y = Math.PI; r1.add(d2);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    const b = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.06, 1.7), i % 2 === 0 ? yang : yin);
+    b.position.set(Math.cos(a)*3.4, 0.35, Math.sin(a)*3.4); b.rotation.y = -a;
+    r1.add(b);
+  }
+  g.add(r1); scene.add(g);
+  arrays.push({ g, r1, r2: null, life: 2.8, age: 0, tick: 0, radius: 4.5, dmg: 28 });
+}
+
+// ================== 输入与触控 ==================
+function toggleFly() {
+  state.isFlying = !state.isFlying;
+  footSword.visible = state.isFlying;
+  document.getElementById('btn-fly').classList.toggle('fly-active', state.isFlying);
+  if (state.isFlying) player.position.y += 1.4;
+}
+document.getElementById('btn-fly').onclick = toggleFly;
+document.getElementById('btn-s1').onclick = castLotus;
+document.getElementById('btn-s2').onclick = castWanJian;
+document.getElementById('btn-s3').onclick = castTaiji;
+
+const bindHold = (id, val) => {
+  const el = document.getElementById(id);
+  const start = e => { e.preventDefault(); state.vertInput = val; };
+  const end = e => { e.preventDefault(); if (state.vertInput === val) state.vertInput = 0; };
+  el.addEventListener('pointerdown', start);
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointercancel', end);
+  el.addEventListener('pointerleave', end);
+};
+bindHold('btn-up', 1);
+bindHold('btn-down', -1);
+
+document.getElementById('btn-interact').onclick = () => {
+  const a = state.nearbyAdventure;
+  if (!a || a.triggered) return;
+  a.triggered = true; a.mesh.visible = false;
+  document.getElementById('btn-interact').style.display = 'none';
+  addTreasure(a.reward.id, a.reward.name, a.reward.grade, a.reward.desc);
+  showStory(a.title, a.text, `${a.reward.name}（${a.reward.grade}）`);
+};
+
+// 虚拟摇杆
+const joyZone = document.getElementById('joystick-zone');
+const joyKnob = document.getElementById('joystick-knob');
+let joyId = null;
+const maxR = 44;
+function updateJoy(cx, cy) {
+  const rect = joyZone.getBoundingClientRect();
+  let dx = cx - (rect.left + rect.width / 2);
+  let dy = cy - (rect.top + rect.height / 2);
+  const len = Math.hypot(dx, dy);
+  if (len > maxR) { dx = dx / len * maxR; dy = dy / len * maxR; }
+  joyKnob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+  state.joy.x = dx / maxR; state.joy.y = dy / maxR;
+}
+joyZone.addEventListener('pointerdown', e => { joyId = e.pointerId; joyZone.setPointerCapture(joyId); updateJoy(e.clientX, e.clientY); });
+joyZone.addEventListener('pointermove', e => { if (e.pointerId === joyId) updateJoy(e.clientX, e.clientY); });
+const endJoy = e => { if (e.pointerId === joyId) { joyId = null; state.joy.x = 0; state.joy.y = 0; joyKnob.style.transform = 'translate(-50%, -50%)'; } };
+joyZone.addEventListener('pointerup', endJoy); joyZone.addEventListener('pointercancel', endJoy);
+
+// 空白区域拖动旋转视角
+let camId = null, lastX = 0, lastY = 0;
+canvas.addEventListener('pointerdown', e => { camId = e.pointerId; lastX = e.clientX; lastY = e.clientY; });
+canvas.addEventListener('pointermove', e => {
+  if (e.pointerId !== camId) return;
+  state.yaw -= (e.clientX - lastX) * 0.007;
+  state.pitch = Math.max(0.1, Math.min(1.05, state.pitch + (e.clientY - lastY) * 0.006));
+  lastX = e.clientX; lastY = e.clientY;
+});
+canvas.addEventListener('pointerup', e => { if (e.pointerId === camId) camId = null; });
+canvas.addEventListener('wheel', e => { state.camDist = Math.max(5.5, Math.min(20, state.camDist + e.deltaY * 0.01)); });
+
+window.addEventListener('keydown', e => {
+  state.keys[e.code] = true;
+  if (e.code === 'KeyF') toggleFly();
+  if (e.code === 'Digit1') castLotus();
+  if (e.code === 'Digit2') castWanJian();
+  if (e.code === 'Digit3') castTaiji();
+  if (e.code === 'KeyE') document.getElementById('btn-interact').click();
+});
+window.addEventListener('keyup', e => state.keys[e.code] = false);
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// 开局触发重生剧情
+setTimeout(() => {
+  showStory(
+    '灵根被夺 · 一朝重生',
+    '前世你在外门受尽赵天霸欺辱，护道玉佩碎裂后含恨陨落。睁开眼，你竟回到了被发配后山前夕——识海中的古剑残魂已然苏醒。',
+    '觉醒【逆命剑骨】（剑诀威力 +20%）'
+  );
+}, 350);
+
+// ================== 主循环 ==================
+const clock = new THREE.Clock();
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const t = clock.elapsedTime;
+
+  // 粒子轻飘
+  particles.rotation.y = t * 0.03;
+
+  // 移动
+  if (!state.modalOpen) {
+    let ix = state.joy.x, iy = state.joy.y;
+    if (Math.abs(ix) < 0.05 && Math.abs(iy) < 0.05) {
+      if (state.keys['KeyA'] || state.keys['ArrowLeft']) ix -= 1;
+      if (state.keys['KeyD'] || state.keys['ArrowRight']) ix += 1;
+      if (state.keys['KeyW'] || state.keys['ArrowUp']) iy -= 1;
+      if (state.keys['KeyS'] || state.keys['ArrowDown']) iy += 1;
+    }
+    const len = Math.hypot(ix, iy);
+    if (len > 1) { ix /= len; iy /= len; }
+    const speed = state.isFlying ? 11.5 : 6.8;
+    const fx = -Math.sin(state.yaw), fz = -Math.cos(state.yaw);
+    const rx = Math.cos(state.yaw), rz = -Math.sin(state.yaw);
+    const dx = fx * (-iy) + rx * ix;
+    const dz = fz * (-iy) + rz * ix;
+    player.position.x = Math.max(-24, Math.min(24, player.position.x + dx * speed * dt));
+    player.position.z = Math.max(-24, Math.min(24, player.position.z + dz * speed * dt));
+
+    if (len > 0.08) {
+      const targetYaw = Math.atan2(dx, dz) + Math.PI;
+      modelPivot.rotation.y = targetYaw;
+    }
+    if (state.isFlying) {
+      let vy = state.vertInput;
+      if (state.keys['Space']) vy = 1;
+      if (state.keys['ShiftLeft'] || state.keys['KeyC']) vy = -1;
+      player.position.y = Math.max(1.2, Math.min(18, player.position.y + vy * 6.5 * dt));
+      modelPivot.rotation.x = len > 0.08 ? 0.14 : 0;
+      const tassel = footSword.getObjectByName('tassel');
+      if (tassel) tassel.rotation.z = Math.sin(t * 8) * 0.25;
+    } else {
+      player.position.y = Math.max(0.22, player.position.y - 12 * dt);
+      modelPivot.rotation.x = 0;
+    }
+  }
+
+  // 摄像机跟随
+  const camX = player.position.x + Math.sin(state.yaw) * Math.cos(state.pitch) * state.camDist;
+  const camY = player.position.y + 1.8 + Math.sin(state.pitch) * state.camDist;
+  const camZ = player.position.z + Math.cos(state.yaw) * Math.cos(state.pitch) * state.camDist;
+  camera.position.lerp(new THREE.Vector3(camX, camY, camZ), 0.14);
+  camera.lookAt(player.position.x, player.position.y + 1.4, player.position.z);
+
+  // 奇遇距离检测
+  let near = null;
+  for (const a of adventures) {
+    if (!a.triggered) {
+      a.mesh.rotation.y += dt * 0.9;
+      if (Math.hypot(player.position.x - a.x, player.position.z - a.z) < 3.6) near = a;
+    }
+  }
+  state.nearbyAdventure = near;
+  document.getElementById('btn-interact').style.display = near ? 'flex' : 'none';
+
+  // 敌人血条朝向与受击闪烁
+  for (const e of enemies) {
+    if (!e.alive) continue;
+    e.hpBg.lookAt(camera.position);
+    e.hpFill.lookAt(camera.position);
+    if (e.flash > 0) {
+      e.flash -= dt;
+      if (e.flash <= 0) { e.body.material.emissive.setHex(0x000000); e.body.material.emissiveIntensity = 0; }
+    }
+  }
+
+  // 剑阵更新
+  for (let i = arrays.length - 1; i >= 0; i--) {
+    const a = arrays[i]; a.age += dt;
+    a.r1.rotation.y += dt * 1.9;
+    if (a.r2) a.r2.rotation.y -= dt * 2.3;
+    a.tick += dt;
+    if (a.tick >= 0.45) {
+      a.tick = 0;
+      for (const e of enemies) if (e.alive && e.group.position.distanceTo(a.g.position) <= a.radius) damageEnemy(e, a.dmg);
+    }
+    if (a.age >= a.life) { scene.remove(a.g); arrays.splice(i, 1); }
+  }
+
+  // 万剑归宗飞剑更新
+  for (let i = projectiles.length - 1; i >= 0; i--) {
+    const p = projectiles[i]; p.age += dt;
+    if (p.age > 0.22) {
+      if (p.target && p.target.alive) {
+        const dest = p.target.group.position.clone().add(new THREE.Vector3(0, 1.0, 0));
+        p.mesh.lookAt(dest);
+      }
+      const dir = new THREE.Vector3(0, 0, 1).applyQuaternion(p.mesh.quaternion);
+      p.mesh.position.addScaledVector(dir, 26 * dt);
+      for (const e of enemies) {
+        if (e.alive && p.mesh.position.distanceTo(e.group.position.clone().add(new THREE.Vector3(0,1,0))) < 1.35) {
+          damageEnemy(e, 26); p.age = p.life; break;
+        }
+      }
+    }
+    if (p.age >= p.life) { scene.remove(p.mesh); projectiles.splice(i, 1); }
+  }
+
+  renderer.render(scene, camera);
+}
+animate();
+</script>
+</body>
+</html>
